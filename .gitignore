@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+env/
+*.egg-info/
+
+# Data (large / personal - don't commit)
+data/scans/*
+data/backgrounds/*
+data/real_photos/*
+data/annotations/*
+!data/scans/.gitkeep
+!data/backgrounds/.gitkeep
+!data/real_photos/.gitkeep
+!data/annotations/.gitkeep
+
+# Outputs / checkpoints
+outputs/*
+!outputs/.gitkeep
+*.pt
+*.pth
+*.h5
+*.ckpt
+
+# Notebooks checkpoints
+.ipynb_checkpoints/
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
