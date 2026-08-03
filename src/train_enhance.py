@@ -18,6 +18,7 @@ import time
 
 import torch
 from torch.utils.data import DataLoader
+from tqdm import tqdm
 import matplotlib
 matplotlib.use("Agg")  # headless-safe (works over SSH / Colab / no display)
 import matplotlib.pyplot as plt
@@ -51,13 +52,14 @@ def parse_args():
     return p.parse_args()
 
 
-def run_epoch(model, loader, loss_fn, optimizer, device, train: bool):
+def run_epoch(model, loader, loss_fn, optimizer, device, train: bool, desc: str = ""):
     model.train() if train else model.eval()
     total_loss, total_components, n_batches = 0.0, {"l1": 0.0, "ssim_loss": 0.0, "grad_loss": 0.0}, 0
 
     context = torch.enable_grad() if train else torch.no_grad()
+    pbar = tqdm(loader, desc=desc, unit="batch", leave=False)
     with context:
-        for batch in loader:
+        for batch in pbar:
             x = batch["enhance_input"].to(device)
             y = batch["enhance_target"].to(device)
 
@@ -75,6 +77,7 @@ def run_epoch(model, loader, loss_fn, optimizer, device, train: bool):
             for k in total_components:
                 total_components[k] += components[k]
             n_batches += 1
+            pbar.set_postfix(avg_loss=f"{total_loss / n_batches:.4f}")
 
     avg_loss = total_loss / max(n_batches, 1)
     avg_components = {k: v / max(n_batches, 1) for k, v in total_components.items()}
@@ -106,17 +109,22 @@ def main():
     model = EnhancementUNet(base_channels=args.base_channels).to(device)
     print(f"Parameter count: {model.count_parameters():,}")
 
-    loss_fn = EnhancementLoss()
+    loss_fn = EnhancementLoss().to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
 
     history = {"train_loss": [], "val_loss": []}
     best_val_loss = float("inf")
     ckpt_path = os.path.join(args.out_dir, "enhance_best.pt")
 
+    print(f"\nStarting training: {args.epochs} epochs, {len(train_ds)} synthetic samples/epoch, "
+          f"batch size {args.batch_size} ({len(train_ds) // args.batch_size} batches/epoch)\n")
+
     for epoch in range(1, args.epochs + 1):
         t0 = time.time()
-        train_loss, train_comp = run_epoch(model, train_loader, loss_fn, optimizer, device, train=True)
-        val_loss, val_comp = run_epoch(model, val_loader, loss_fn, optimizer, device, train=False)
+        train_loss, train_comp = run_epoch(model, train_loader, loss_fn, optimizer, device,
+                                            train=True, desc=f"Epoch {epoch}/{args.epochs} [train]")
+        val_loss, val_comp = run_epoch(model, val_loader, loss_fn, optimizer, device,
+                                        train=False, desc=f"Epoch {epoch}/{args.epochs} [val]")
         dt = time.time() - t0
 
         history["train_loss"].append(train_loss)

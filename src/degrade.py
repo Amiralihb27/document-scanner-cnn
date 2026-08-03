@@ -153,11 +153,14 @@ def degrade_color(img: np.ndarray, rng: np.random.Generator,
 # --------------------------------------------------------------------------
 
 def _smooth_random_field(h: int, w: int, rng: np.random.Generator,
-                          low_res: int = 8, blur_frac: float = 0.3) -> np.ndarray:
+                          low_res: int = 8, blur_frac: float = 0.3,
+                          max_kernel: int = 151) -> np.ndarray:
     """Generate a smooth random scalar field in [0, 1] of size (h, w)."""
     small = rng.uniform(0, 1, size=(low_res, low_res)).astype(np.float32)
     field = cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC)
-    k = max(3, int(blur_frac * min(h, w)) | 1)  # odd kernel size
+    # Cap kernel size: the field is already low-frequency (upsampled from a
+    # tiny low_res grid), so a huge kernel adds cost without adding realism.
+    k = min(max(3, int(blur_frac * min(h, w)) | 1), max_kernel)
     field = cv2.GaussianBlur(field, (k, k), 0)
     field -= field.min()
     if field.max() > 1e-6:
@@ -196,7 +199,7 @@ def degrade_illumination(img: np.ndarray, rng: np.random.Generator,
 
         poly = np.zeros((h, w), dtype=np.uint8)
         cv2.fillPoly(poly, [pts], 255)
-        k = max(3, int(0.15 * max(h, w)) | 1)
+        k = min(max(3, int(0.15 * max(h, w)) | 1), 151)
         poly = cv2.GaussianBlur(poly, (k, k), 0).astype(np.float32) / 255.0
 
         strength = rng.uniform(*shadow_strength)

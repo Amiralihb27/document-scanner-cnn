@@ -31,7 +31,7 @@ def main():
     assert out.min() >= 0.0 and out.max() <= 1.0, "Output not in [0,1] -- Sigmoid issue?"
     print("OK: output shape and range correct")
 
-    loss_fn = EnhancementLoss()
+    loss_fn = EnhancementLoss().to(device)
     loss, components = loss_fn(out, target)
     print("Loss:", loss.item(), "components:", components)
     assert torch.isfinite(loss), "Loss is not finite!"

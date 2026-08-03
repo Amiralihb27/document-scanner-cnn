@@ -37,6 +37,26 @@ from synth_dataset import generate_synthetic_sample
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff")
 
+# Working resolution cap for loaded scans/backgrounds. The final training
+# resolution is only ~256-512px, so processing at full phone-camera
+# resolution (often 10+ MP) wastes enormous time on every degradation step
+# (especially the illumination-gradient Gaussian blur) for zero visual
+# benefit downstream. 1600px on the longer side is comfortably more detail
+# than a 512px output needs.
+MAX_WORKING_DIM = 1000
+
+
+def _load_capped(path: str, max_dim: int = MAX_WORKING_DIM) -> np.ndarray:
+    img = cv2.imread(path, cv2.IMREAD_COLOR)
+    if img is None:
+        raise FileNotFoundError(f"Could not read image: {path}")
+    h, w = img.shape[:2]
+    longest = max(h, w)
+    if longest > max_dim:
+        scale = max_dim / longest
+        img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    return img
+
 
 def list_images(folder: str) -> list[str]:
     """All image files directly inside `folder`, sorted for reproducibility."""
@@ -119,10 +139,7 @@ class SyntheticDocDataset(Dataset):
 
     @staticmethod
     def _load(path: str) -> np.ndarray:
-        img = cv2.imread(path, cv2.IMREAD_COLOR)
-        if img is None:
-            raise FileNotFoundError(f"Could not read image: {path}")
-        return img
+        return _load_capped(path)
 
     def __getitem__(self, idx: int) -> dict:
         if self.split != "train" and idx in self._cache:
