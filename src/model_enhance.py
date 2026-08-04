@@ -73,39 +73,48 @@ class EnhancementUNet(nn.Module):
     Input:  (B, 3, H, W) degraded rectified crop, values in [0,1]
     Output: (B, 3, H, W) enhanced/clean prediction, values in [0,1]
 
-    H and W should be divisible by 16 (4 pooling levels) -- 512x512, 256x256,
-    384x384 etc. all work; the dataset's rectified_size should be chosen
-    accordingly.
+    H and W should be divisible by 2**depth (e.g. depth=3 -> divisible by 8;
+    depth=4 -> divisible by 16).
+
+    `depth` and `base_channels` control model size/complexity directly:
+        depth=4, base_channels=32  -> ~7.8M params (the original default)
+        depth=3, base_channels=16  -> ~0.5M params (a much lighter, still
+                                       fully valid encoder-decoder-with-skips
+                                       architecture -- a reasonable choice
+                                       given only ~40 training scans)
+    Fewer/smaller layers won't fix a CPU-bound data-generation bottleneck,
+    but they do mean less GPU memory, faster steps, and a simpler model to
+    explain and defend, which matters for a course project.
     """
 
-    def __init__(self, base_channels: int = 32):
+    def __init__(self, base_channels: int = 16, depth: int = 3):
         super().__init__()
+        assert depth >= 2, "need at least 2 levels for skip connections to make sense"
+        self.depth = depth
         c = base_channels
-        self.in_conv = DoubleConv(3, c)          # 512 -> 512, c
-        self.down1 = Down(c, c * 2)              # 512 -> 256, 2c
-        self.down2 = Down(c * 2, c * 4)          # 256 -> 128, 4c
-        self.down3 = Down(c * 4, c * 8)          # 128 -> 64,  8c
-        self.bottleneck = Down(c * 8, c * 16)    # 64  -> 32,  16c
 
-        self.up1 = Up(c * 16, c * 8, c * 8)      # 32  -> 64
-        self.up2 = Up(c * 8, c * 4, c * 4)       # 64  -> 128
-        self.up3 = Up(c * 4, c * 2, c * 2)       # 128 -> 256
-        self.up4 = Up(c * 2, c, c)               # 256 -> 512
+        channels = [c * (2 ** i) for i in range(depth + 1)]  # e.g. depth=3 -> [16,32,64,128]
 
-        self.out_conv = nn.Conv2d(c, 3, kernel_size=1)
+        self.in_conv = DoubleConv(3, channels[0])
+        self.downs = nn.ModuleList([
+            Down(channels[i], channels[i + 1]) for i in range(depth)
+        ])
+        self.ups = nn.ModuleList([
+            Up(channels[i + 1], channels[i], channels[i]) for i in reversed(range(depth))
+        ])
+
+        self.out_conv = nn.Conv2d(channels[0], 3, kernel_size=1)
         self.out_act = nn.Sigmoid()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x1 = self.in_conv(x)        # skip 1 (full res)
-        x2 = self.down1(x1)         # skip 2
-        x3 = self.down2(x2)         # skip 3
-        x4 = self.down3(x3)         # skip 4
-        x5 = self.bottleneck(x4)    # bottleneck
+        skips = [self.in_conv(x)]
+        for down in self.downs:
+            skips.append(down(skips[-1]))
 
-        x = self.up1(x5, x4)
-        x = self.up2(x, x3)
-        x = self.up3(x, x2)
-        x = self.up4(x, x1)
+        x = skips[-1]
+        for i, up in enumerate(self.ups):
+            skip = skips[-(i + 2)]
+            x = up(x, skip)
 
         return self.out_act(self.out_conv(x))
 

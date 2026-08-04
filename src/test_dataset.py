@@ -94,7 +94,7 @@ if __name__ == "__main__":
     run_smoke_test()
 
     # --- Once your real data is in place, swap to this instead: -----------
-    train_ds, val_ds, test_ds = build_datasets(
-        "../data/scans", "../data/backgrounds",
-        rectified_size=(512, 512), samples_per_epoch=2000, val_test_size=200,
-    )
+    # train_ds, val_ds, test_ds = build_datasets(
+    #     "../data/scans", "../data/backgrounds",
+    #     rectified_size=(512, 512), samples_per_epoch=2000, val_test_size=200,
+    # )

@@ -1,56 +1,45 @@
-"""
-train_enhance.py
------------------
-Implements Section 3.2: train/val split, training loop, loss + optimizer +
-hyperparameters, and a plot of train vs val loss per epoch. The synthetic
-test bucket stays untouched here -- it's only used in evaluate_enhance.py
-(Section 3.3).
-
-Usage (from the src/ folder, with your venv active and torch installed):
-    python train_enhance.py --epochs 30 --batch-size 8
-
-Run with --help to see all options. Defaults are reasonable starting points
-for a single local GPU or Colab T4; tune as needed.
-"""
 import argparse
 import os
 import time
-
 import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 import matplotlib
-matplotlib.use("Agg")  # headless-safe (works over SSH / Colab / no display)
+matplotlib.use("Agg") 
 import matplotlib.pyplot as plt
 
-from dataset import build_datasets
+from dataset import build_datasets, build_preloaded_datasets # <-- Added import
 from model_enhance import EnhancementUNet
 from losses import EnhancementLoss
-
 
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--scans-dir", default="../data/scans")
     p.add_argument("--backgrounds-dir", default="../data/backgrounds")
     p.add_argument("--out-dir", default="../outputs")
-    p.add_argument("--rectified-size", type=int, default=256,
-                    help="Square size, must be divisible by 16 (e.g. 256, 384, 512)")
+    
+    # --- NEW ARGUMENT: Where to find the fast dataset ---
+    p.add_argument("--pool-dir", default=None, help="If set, uses the ultra-fast pre-generated dataset.")
+    
+    p.add_argument("--rectified-size", type=int, default=256)
     p.add_argument("--epochs", type=int, default=30)
     p.add_argument("--batch-size", type=int, default=8)
-    p.add_argument("--samples-per-epoch", type=int, default=1000,
-                    help="Effective synthetic training-set size per epoch "
-                         "(Section 3.2's 'Option': tune this to experiment with "
-                         "many degradations of few scans vs few degradations of many scans)")
+    p.add_argument("--samples-per-epoch", type=int, default=1000)
     p.add_argument("--val-test-size", type=int, default=100)
     p.add_argument("--lr", type=float, default=1e-4)
     p.add_argument("--base-channels", type=int, default=32)
-    p.add_argument("--num-workers", type=int, default=0,
-                    help="On Windows, keep this at 0 unless you wrap the launch "
-                         "in `if __name__ == '__main__':` guards everywhere (already done here)")
-    p.add_argument("--device", default=None, help="cuda / cpu / mps; auto-detects if unset")
+    p.add_argument("--depth", type=int, default=3,
+                    help="Number of down/up levels in the U-Net (see model_enhance.py). "
+                         "Must match whatever you pass to evaluate_enhance.py/infer_enhance.py "
+                         "-- or better, just rely on the checkpoint's saved metadata (default).")
+    p.add_argument("--num-workers", type=int, default=2) # Default changed to 2
+    p.add_argument("--device", default=None)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--patience", type=int, default=8,
+                    help="Stop early if val_loss hasn't improved for this many epochs "
+                         "in a row. Your own run showed val loss plateauing around "
+                         "epoch 8-10, so training further just risks overfitting.")
     return p.parse_args()
-
 
 def run_epoch(model, loader, loss_fn, optimizer, device, train: bool, desc: str = ""):
     model.train() if train else model.eval()
@@ -83,7 +72,6 @@ def run_epoch(model, loader, loss_fn, optimizer, device, train: bool, desc: str 
     avg_components = {k: v / max(n_batches, 1) for k, v in total_components.items()}
     return avg_loss, avg_components
 
-
 def main():
     args = parse_args()
     torch.manual_seed(args.seed)
@@ -91,33 +79,39 @@ def main():
     print("Using device:", device)
 
     os.makedirs(args.out_dir, exist_ok=True)
-    rect_size = (args.rectified_size, args.rectified_size)
 
-    train_ds, val_ds, test_ds = build_datasets(
-        args.scans_dir, args.backgrounds_dir,
-        rectified_size=rect_size,
-        samples_per_epoch=args.samples_per_epoch,
-        val_test_size=args.val_test_size,
-        split_seed=args.seed,
-    )
+    # --- USE THE FAST DATASET IF AVAILABLE ---
+    if args.pool_dir:
+        train_ds, val_ds, test_ds = build_preloaded_datasets(args.pool_dir)
+    else:
+        print("WARNING: Using live CPU generation. This will be very slow.")
+        train_ds, val_ds, test_ds = build_datasets(
+            args.scans_dir, args.backgrounds_dir,
+            rectified_size=(args.rectified_size, args.rectified_size),
+            samples_per_epoch=args.samples_per_epoch,
+            val_test_size=args.val_test_size,
+            split_seed=args.seed,
+        )
 
+    # --- OPTIMIZED DATALOADER ---
+    # pin_memory=True speeds up transfer to GPU. prefetch_factor prepares next batches in advance.
     train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True,
-                               num_workers=args.num_workers, drop_last=True)
+                               num_workers=args.num_workers, drop_last=True, 
+                               pin_memory=True, prefetch_factor=2)
     val_loader = DataLoader(val_ds, batch_size=args.batch_size, shuffle=False,
-                             num_workers=args.num_workers)
+                             num_workers=args.num_workers, pin_memory=True)
 
-    model = EnhancementUNet(base_channels=args.base_channels).to(device)
-    print(f"Parameter count: {model.count_parameters():,}")
-
+    model = EnhancementUNet(base_channels=args.base_channels, depth=args.depth).to(device)
     loss_fn = EnhancementLoss().to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
 
     history = {"train_loss": [], "val_loss": []}
     best_val_loss = float("inf")
+    epochs_since_improvement = 0
     ckpt_path = os.path.join(args.out_dir, "enhance_best.pt")
 
-    print(f"\nStarting training: {args.epochs} epochs, {len(train_ds)} synthetic samples/epoch, "
-          f"batch size {args.batch_size} ({len(train_ds) // args.batch_size} batches/epoch)\n")
+    print(f"\nStarting training: {args.epochs} epochs, batch size {args.batch_size}, "
+          f"early-stopping patience={args.patience}")
 
     for epoch in range(1, args.epochs + 1):
         t0 = time.time()
@@ -131,32 +125,34 @@ def main():
         history["val_loss"].append(val_loss)
 
         print(f"[{epoch:03d}/{args.epochs}] "
-              f"train_loss={train_loss:.4f} (l1={train_comp['l1']:.4f} "
-              f"ssim={train_comp['ssim_loss']:.4f} grad={train_comp['grad_loss']:.4f}) | "
-              f"val_loss={val_loss:.4f} (l1={val_comp['l1']:.4f} "
-              f"ssim={val_comp['ssim_loss']:.4f} grad={val_comp['grad_loss']:.4f}) | "
-              f"{dt:.1f}s")
+              f"train_loss={train_loss:.4f} | val_loss={val_loss:.4f} | {dt:.1f}s")
 
         if val_loss < best_val_loss:
             best_val_loss = val_loss
-            torch.save({"model_state": model.state_dict(), "epoch": epoch,
-                        "val_loss": val_loss, "args": vars(args)}, ckpt_path)
-            print(f"  -> new best val_loss, saved checkpoint to {ckpt_path}")
+            epochs_since_improvement = 0
+            torch.save({
+                "model_state": model.state_dict(),
+                "epoch": epoch,
+                "val_loss": val_loss,
+                # Saved so evaluate_enhance.py / infer_enhance.py can rebuild the
+                # EXACT same architecture automatically -- critical now that
+                # base_channels/depth/rectified_size are all configurable.
+                "args": vars(args),
+            }, ckpt_path)
+        else:
+            epochs_since_improvement += 1
+            if epochs_since_improvement >= args.patience:
+                print(f"\nEarly stopping: val_loss hasn't improved for {args.patience} "
+                      f"epochs (best was {best_val_loss:.4f}). Stopping at epoch {epoch}/{args.epochs}.")
+                break
 
-    # Section 3.2: plot train vs val loss per epoch
     plt.figure(figsize=(7, 5))
     plt.plot(history["train_loss"], label="train")
     plt.plot(history["val_loss"], label="val")
     plt.xlabel("Epoch")
-    plt.ylabel("Combined loss (L1 + SSIM + gradient)")
-    plt.title("Enhancement network training curve")
+    plt.ylabel("Loss")
     plt.legend()
-    plt.grid(alpha=0.3)
-    plot_path = os.path.join(args.out_dir, "enhance_loss_curve.png")
-    plt.savefig(plot_path, dpi=150, bbox_inches="tight")
-    print("Saved loss curve to", os.path.abspath(plot_path))
-    print("Best checkpoint:", os.path.abspath(ckpt_path), f"(val_loss={best_val_loss:.4f})")
-
+    plt.savefig(os.path.join(args.out_dir, "enhance_loss_curve.png"))
 
 if __name__ == "__main__":
     main()

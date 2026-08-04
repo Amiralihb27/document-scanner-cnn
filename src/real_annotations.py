@@ -126,37 +126,43 @@ def load_roboflow_coco(json_path: str) -> list[RealPhotoAnnotation]:
 
 def visualize_all(records: list[RealPhotoAnnotation], images_dir: str, out_dir: str):
     """
-    Draws the 4 canonical corners (numbered 0=TL,1=TR,2=BR,3=BL, each a
-    different color) on every real photo, so you can eyeball whether the
-    canonicalization actually landed on the right corners consistently --
-    exactly the manual check Section 1.2's hint insists on.
+    Draws the 4 canonical corners on every real photo.
+    Updated to automatically find either your original high-res names or Roboflow's long names!
     """
     os.makedirs(out_dir, exist_ok=True)
-    colors = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (0, 255, 255)]  # TL,TR,BR,BL
+    colors = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (0, 255, 255)]  # TL,TR,BR,BL (BGR: Blue, Green, Red, Yellow)
     labels = ["TL", "TR", "BR", "BL"]
 
     for rec in records:
-        img_path = os.path.join(images_dir, rec.file_name)
+        # First, try to load your original clean filename (e.g., '1.jpg')
+        img_path = os.path.join(images_dir, rec.original_name)
         img = cv2.imread(img_path)
+        
+        # If that fails, fallback to Roboflow's long name
         if img is None:
-            print(f"  [skip] could not read {img_path}")
+            img_path = os.path.join(images_dir, rec.file_name)
+            img = cv2.imread(img_path)
+            
+        if img is None:
+            print(f"  [skip] could not read {rec.original_name} or {rec.file_name}")
             continue
 
-        for i, (pt, color, label) in enumerate(zip(rec.corners_px, colors, labels)):
+        h, w = img.shape[:2]
+        # Since these are high-res images, scale the coordinates to draw them in the right spot!
+        corners_scale = rec.corners_norm * np.array([w, h], dtype=np.float32)
+
+        for i, (pt, color, label) in enumerate(zip(corners_scale, colors, labels)):
             p = tuple(pt.astype(int))
-            cv2.circle(img, p, 8, color, -1)
+            cv2.circle(img, p, int(max(h, w) * 0.01), color, -1) # Dynamic circle size for high-res
             cv2.putText(img, label, (p[0] + 10, p[1] - 10),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
-        pts_poly = rec.corners_px.astype(int).reshape(-1, 1, 2)
-        cv2.polylines(img, [pts_poly], True, (200, 200, 200), 1)
+                        cv2.FONT_HERSHEY_SIMPLEX, max(h, w) * 0.001, color, 3)
+        pts_poly = corners_scale.astype(int).reshape(-1, 1, 2)
+        cv2.polylines(img, [pts_poly], True, (200, 200, 200), 2)
 
         out_path = os.path.join(out_dir, f"check_{rec.original_name}")
         cv2.imwrite(out_path, img)
 
-    print(f"Wrote {len(records)} annotated check images to {os.path.abspath(out_dir)}")
-    print("Open them and confirm: TL (blue) is always the same physical corner of the "
-          "page across all photos, TR (green) likewise, etc. If any photo looks wrong, "
-          "tell me which one -- we can special-case it rather than redo the labeling.")
+    print(f"\nSuccessfully wrote {len(records)} annotated check images to {os.path.abspath(out_dir)}")
 
 
 if __name__ == "__main__":

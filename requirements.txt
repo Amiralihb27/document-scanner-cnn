@@ -3,6 +3,7 @@ opencv-python
 torch
 torchvision
 matplotlib
+tqdm                # training progress bars
 scikit-image      # for SSIM/PSNR reference implementations to sanity-check your own
 pytesseract        # OCR readability metric (Section 3.3 / 7); needs system tesseract-ocr too
 pycocotools         # parsing Roboflow COCO-keypoint export (Section 2.2)

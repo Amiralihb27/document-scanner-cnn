@@ -202,3 +202,51 @@ def build_datasets(scans_dir: str, backgrounds_dir: str,
                                    rectified_size, val_test_size=val_test_size,
                                    seed=split_seed)
     return train_ds, val_ds, test_ds
+
+
+def build_frozen_eval_dataset(scan_paths: list[str], background_paths: list[str],
+                               rectified_size=(256, 256), size: int = 100, seed: int = 999):
+    """
+    Section 3.3 needs a PSNR/SSIM number for the TRAINING split too, but the
+    normal train Dataset regenerates fresh samples forever (by design, for
+    training) so there's nothing fixed to score. This builds a frozen,
+    seeded evaluation subset drawn from `scan_paths` (pass in train_ds's own
+    scan list to get a "how well did it fit what it saw" number) using the
+    exact same frozen-sampling mechanism as the val/test splits internally
+    -- just under a distinct seed so it doesn't collide with the real val/test.
+    """
+    return SyntheticDocDataset(scan_paths, background_paths, split="val",
+                                rectified_size=rectified_size, val_test_size=size, seed=seed)
+
+
+class PreloadedDocDataset(Dataset):
+    """Reads pre-generated .npz files instantly from disk. Bypasses the CPU bottleneck."""
+    def __init__(self, pool_dir: str, split: str):
+        self.split_dir = os.path.join(pool_dir, split)
+        if not os.path.exists(self.split_dir):
+            raise FileNotFoundError(f"Could not find pre-generated data at {self.split_dir}. Run pregenerate.py first!")
+        
+        self.files = sorted(glob.glob(os.path.join(self.split_dir, "*.npz")))
+        if not self.files:
+            raise FileNotFoundError(f"No .npz files found in {self.split_dir}")
+
+    def __len__(self) -> int:
+        return len(self.files)
+
+    def __getitem__(self, idx: int) -> dict:
+        # Load the pre-processed numpy array (takes milliseconds)
+        data = np.load(self.files[idx])
+        return {
+            "enhance_input": data["enhance_input"],
+            "enhance_target": data["enhance_target"],
+            "corner_input": data["corner_input"],
+            "corners_norm": data["corners_norm"]
+        }
+
+def build_preloaded_datasets(pool_dir: str):
+    """Returns train, val, test datasets using the fast preloaded method."""
+    print(f"Loading ultra-fast pre-generated datasets from {pool_dir}...")
+    train_ds = PreloadedDocDataset(pool_dir, "train")
+    val_ds = PreloadedDocDataset(pool_dir, "val")
+    test_ds = PreloadedDocDataset(pool_dir, "test")
+    return train_ds, val_ds, test_ds
