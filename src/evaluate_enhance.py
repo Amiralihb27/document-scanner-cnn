@@ -23,7 +23,7 @@ from losses import ssim
 
 def parse_args():
     p = argparse.ArgumentParser()
-    p.add_argument("--model-path", default="../outputs/enhance_best.pt")
+    p.add_argument("--model-path", default="../models/enhance_best_nodropout.pt")
     p.add_argument("--pool-dir", default=None, help="Path to pre-generated pool if using it")
     p.add_argument("--scans-dir", default="../data/scans")
     p.add_argument("--backgrounds-dir", default="../data/backgrounds")

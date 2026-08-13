@@ -37,7 +37,6 @@ class Up(nn.Module):
         return self.conv(x)
 
 class EnhancementUNet(nn.Module):
-# ADDED: `use_dropout=True` parameter
     def __init__(self, base_channels: int = 16, depth: int = 3, use_dropout: bool = True):
         super().__init__()
         assert depth >= 2, "need at least 2 levels for skip connections to make sense"
