@@ -103,7 +103,7 @@ def main():
         cv2.imwrite(out_path, triplet, [cv2.IMWRITE_JPEG_QUALITY, 100])
         count += 1
     
-    print(f"\\n✅ Saved {count} Baseline Triplets to: {args.out_dir}")
+    print(f"\\n Saved {count} Baseline Triplets to: {args.out_dir}")
 
 if __name__ == "__main__":
     main()

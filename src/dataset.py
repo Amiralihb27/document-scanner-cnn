@@ -105,7 +105,7 @@ class SyntheticDocDataset(Dataset):
         if self.split == "train":
             rng = np.random.default_rng()  # fresh randomness every call
         else:
-            # Deterministic per-index seed -> same sample every epoch/run
+            
             rng = np.random.default_rng(self.seed * 1_000_003 + idx)
 
         scan_path = self.scan_paths[rng.integers(0, len(self.scan_paths))]
@@ -124,10 +124,8 @@ class SyntheticDocDataset(Dataset):
                                   interpolation=cv2.INTER_AREA)
 
         item = {
-            # Enhancement network (Section 3): rectified degraded crop -> clean scan
             "enhance_input": to_chw01(sample.rectified_input),
             "enhance_target": to_chw01(sample.clean_target),
-            # Corner detector (Section 5): raw simulated photo -> 4 normalized corners
             "corner_input": to_chw01(raw_resized),
             "corners_norm": sample.corners_norm.astype(np.float32).reshape(-1),  # (8,)
             "scan_path": scan_path,
@@ -168,7 +166,6 @@ def build_frozen_eval_dataset(scan_paths: list[str], background_paths: list[str]
 
 
 class PreloadedDocDataset(Dataset):
-    """Reads pre-generated .npz files instantly from disk. Bypasses the CPU bottleneck."""
     def __init__(self, pool_dir: str, split: str):
         self.split_dir = os.path.join(pool_dir, split)
         if not os.path.exists(self.split_dir):

@@ -15,8 +15,6 @@ class SyntheticSample:
     clean_target: np.ndarray        
 
 def _order_check(corners: np.ndarray) -> None:
-    """Sanity check that corners are roughly TL, TR, BR, BL (not required at
-    runtime, but useful when debugging a new background/scan pairing)."""
     assert corners.shape == (4, 2)
 
 
