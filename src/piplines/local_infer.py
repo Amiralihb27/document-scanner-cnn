@@ -1,14 +1,9 @@
 """
-local_infer.py
---------------
-Standalone local inference script for Task 1 Document Enhancement.
-Runs locally on CPU or GPU without Google Colab dependencies.
-
 Usage (Single Image):
     python local_infer.py --ckpt ./enhance_dropout_p005.pt --input ./my_document.jpg
 
 Usage (Folder of Images):
-    python local_infer.py --ckpt ./enhance_dropout_p005.pt --input ./my_images_folder
+    python local_infer.py --ckpt ./enhance_best_dropout.pt --input ./my_images_folder
 """
 
 import os
@@ -18,9 +13,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-# ==============================================================================
-# Self-Contained U-Net Definition for Local Portability
-# ==============================================================================
+
 class DoubleConv(nn.Module):
     def __init__(self, in_ch: int, out_ch: int):
         super().__init__()
@@ -82,9 +75,6 @@ class EnhancementUNet(nn.Module):
 
         return self.out_act(self.out_conv(x))
 
-# ==============================================================================
-# Helper Functions
-# ==============================================================================
 def imread_exif_correct(path: str) -> np.ndarray | None:
     """Loads an image and auto-corrects orientation from smartphone EXIF metadata."""
     img = cv2.imread(path, cv2.IMREAD_COLOR)
@@ -142,7 +132,7 @@ def process_file(model, img_path, device, out_dir, infer_size=1024):
     side_by_side = np.hstack([resized_bgr, ai_bgr])
     cv2.imwrite(side_by_side_path, side_by_side, [cv2.IMWRITE_JPEG_QUALITY, 100])
 
-    print(f"✅ Successfully Enhanced: {filename} -> Saved in {out_dir}")
+    print(f" Successfully Enhanced: {filename} -> Saved in {out_dir}")
 
 def main():
     parser = argparse.ArgumentParser(description="Local Task 1 Document Enhancement Inference")
@@ -152,11 +142,9 @@ def main():
     parser.add_argument("--infer-size", type=int, default=1024, help="Resolution for inference (e.g. 1024)")
     args = parser.parse_args()
 
-    # Hardware detection (Uses GPU if available, else CPU)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"🖥️ Running locally on device: {device.upper()}")
 
-    # Load Checkpoint
     print(f"Loading checkpoint: {args.ckpt}")
     checkpoint = torch.load(args.ckpt, map_location=device)
 
@@ -168,7 +156,6 @@ def main():
     model.load_state_dict(checkpoint.get("model_state", checkpoint))
     model.eval()
 
-    # Check if input is a single file or a directory
     if os.path.isfile(args.input):
         process_file(model, args.input, device, args.out_dir, args.infer_size)
     elif os.path.isdir(args.input):

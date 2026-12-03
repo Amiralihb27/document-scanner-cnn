@@ -1,15 +1,3 @@
-"""
-evaluate_enhance.py
---------------------
-Section 3.3: PSNR/SSIM on all three synthetic buckets (train/val/test) in a
-single table, plus the "do-nothing" baseline (metrics of the degraded input
-itself, before any enhancement, measured on the test bucket).
-
-Model architecture (base_channels, depth, rectified_size) is read from the
-checkpoint's saved "args" metadata whenever available, so this never
-silently mismatches train_enhance.py's configuration -- falls back to
-CLI-provided values with a warning if an older checkpoint lacks that metadata.
-"""
 import os
 import argparse
 import numpy as np

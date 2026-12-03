@@ -51,7 +51,6 @@ class EnhancementUNet(nn.Module):
             Down(channels[i], channels[i + 1]) for i in range(depth)
         ])
 
-        # ADDED: Dropout Layer (Section 6 Requirement)
         self.dropout = nn.Dropout2d(p=0.2)
 
         self.ups = nn.ModuleList([
@@ -68,7 +67,6 @@ class EnhancementUNet(nn.Module):
 
         x = skips[-1]
 
-        # ADDED: Apply dropout at the bottleneck
         if self.use_dropout:
             x = self.dropout(x)
 

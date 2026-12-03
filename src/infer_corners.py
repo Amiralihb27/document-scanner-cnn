@@ -1,23 +1,3 @@
-"""
-infer_corners_local.py
-------------------------
-Task 2: Four-Corner Detection Local Inference Script.
-
-Loads ANY trained Task 2 corner model (Approach A or Approach B, w/ or w/o dropout),
-predicts 4 normalized corner coordinates from raw smartphone photos, scales them
-back to original image resolution, and draws visual corner overlays.
-
-Usage Examples:
-  # 1. Run with default settings:
-  python infer_corners_local.py
-
-  # 2. Test Approach A (Direct Regression):
-  python infer_corners_local.py --model ./models/corners_a_dropout_v3_best.pt --images-dir ./data/real_photos
-
-  # 3. Test Approach B (Heatmap U-Net):
-  python infer_corners_local.py --model ./models/corners_b_dropout_v4_best.pt --images-dir ./data/real_photos
-"""
-
 from __future__ import annotations
 import os
 import sys
@@ -146,7 +126,7 @@ def main():
         img_path = os.path.join(args.images_dir, fname)
         raw_img = imread_exif_correct(img_path)
         if raw_img is None:
-            print(f"  ⚠️ Could not read '{fname}'")
+            print(f"   Could not read '{fname}'")
             continue
 
         h_orig, w_orig = raw_img.shape[:2]
@@ -190,11 +170,11 @@ def main():
         # Save Visualized Photo
         out_path = os.path.join(out_dir, f"detected_{fname}")
         cv2.imwrite(out_path, vis_img)
-        print(f"  ✓ Saved: {os.path.basename(out_path)}")
+        print(f"  Saved: {os.path.basename(out_path)}")
         count += 1
 
     print(f"\n========================================================")
-    print(f"✅ Successfully processed {count} images.")
+    print(f"Successfully processed {count} images.")
     print(f"Outputs written to: {os.path.abspath(out_dir)}")
     print(f"========================================================")
 

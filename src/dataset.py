@@ -1,25 +1,3 @@
-"""
-dataset.py
-----------
-Implements Section 2.2 ("Wrap the synthetic generator in a Dataset") and
-2.3 ("Split by source scan... freeze validation and test sets").
-
-Key design points, straight from the assignment:
-  - TRAIN split: __getitem__ generates a fresh (input, target, corners)
-    sample every call -> effectively infinite training data.
-  - VAL/TEST splits: __getitem__ uses a seed derived from the index, and
-    caches the result -> every epoch, and every model you compare, sees the
-    exact same images.
-  - Splitting happens at the SCAN level (which files go to train/val/test),
-    never at the generated-sample level, so the same source document can't
-    leak across splits.
-
-This file has a soft dependency on torch: if torch isn't installed yet,
-SyntheticDocDataset still works as a plain indexable object (useful for
-`test_dataset.py` below), and will slot into a real torch.utils.data.DataLoader
-once torch is available in your venv.
-"""
-
 from __future__ import annotations
 import os
 import glob
@@ -28,21 +6,14 @@ import cv2
 
 try:
     from torch.utils.data import Dataset
-except ImportError:  # allows this file to be imported/tested before `pip install torch`
-    class Dataset:  # minimal stand-in with the same interface
+except ImportError: 
+    class Dataset:  
         pass
 
 from synth_dataset import generate_synthetic_sample
 
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff")
-
-# Working resolution cap for loaded scans/backgrounds. The final training
-# resolution is only ~256-512px, so processing at full phone-camera
-# resolution (often 10+ MP) wastes enormous time on every degradation step
-# (especially the illumination-gradient Gaussian blur) for zero visual
-# benefit downstream. 1600px on the longer side is comfortably more detail
-# than a 512px output needs.
 MAX_WORKING_DIM = 1000
 
 
@@ -74,11 +45,7 @@ def list_images(folder: str) -> list[str]:
 
 def split_scans(scan_paths: list[str], val_frac: float = 0.1, test_frac: float = 0.1,
                  seed: int = 0) -> tuple[list[str], list[str], list[str]]:
-    """
-    Section 2.3: split the SOURCE SCANS (not generated samples) 80/10/10 by
-    default. Deterministic given `seed`, so re-running this always gives the
-    same split.
-    """
+
     rng = np.random.default_rng(seed)
     idx = np.arange(len(scan_paths))
     rng.shuffle(idx)
@@ -104,13 +71,7 @@ def split_scans(scan_paths: list[str], val_frac: float = 0.1, test_frac: float =
 
 
 class SyntheticDocDataset(Dataset):
-    """
-    One dataset class serves both mandatory tasks: each item carries the
-    enhancement (input, target) pair AND the corner-detector (input, labels)
-    pair, generated from the exact same synthetic sample so nothing has to
-    be regenerated or re-aligned downstream.
-    """
-
+   
     def __init__(self, scan_paths: list[str], background_paths: list[str],
                  split: str, rectified_size: tuple[int, int] = (512, 512),
                  corner_input_size: tuple[int, int] = (384, 384),
@@ -125,10 +86,6 @@ class SyntheticDocDataset(Dataset):
         self.background_paths = background_paths
         self.split = split
         self.rectified_size = rectified_size
-        # Corner detector needs a FIXED input size for batching, even though
-        # background photos vary in size. corners_norm is already in [0,1],
-        # so resizing here doesn't invalidate the labels -- normalized
-        # coordinates are resolution-independent by construction (Section 2.2).
         self.corner_input_size = corner_input_size
         self.seed = seed
         self.length = samples_per_epoch if split == "train" else val_test_size
@@ -206,15 +163,6 @@ def build_datasets(scans_dir: str, backgrounds_dir: str,
 
 def build_frozen_eval_dataset(scan_paths: list[str], background_paths: list[str],
                                rectified_size=(256, 256), size: int = 100, seed: int = 999):
-    """
-    Section 3.3 needs a PSNR/SSIM number for the TRAINING split too, but the
-    normal train Dataset regenerates fresh samples forever (by design, for
-    training) so there's nothing fixed to score. This builds a frozen,
-    seeded evaluation subset drawn from `scan_paths` (pass in train_ds's own
-    scan list to get a "how well did it fit what it saw" number) using the
-    exact same frozen-sampling mechanism as the val/test splits internally
-    -- just under a distinct seed so it doesn't collide with the real val/test.
-    """
     return SyntheticDocDataset(scan_paths, background_paths, split="val",
                                 rectified_size=rectified_size, val_test_size=size, seed=seed)
 

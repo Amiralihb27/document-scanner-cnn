@@ -1,31 +1,3 @@
-"""
-model_corners_heatmap.py
---------------------------
-Approach B (Section 5): Encoder-Decoder U-Net -> 4 Gaussian heatmaps -> argmax.
-
-Fixes vs. your previous version (which had mean=33px but median=7px -- a
-sign of occasional total collapse, not a globally bad model):
-
-  1. Bigger default sigma (6.0 instead of 4.0). At sigma=4 on a 384x384 map,
-     the positive target area is well under 1% of pixels -- brutal class
-     imbalance that invites the "predict near-zero everywhere" failure mode
-     your write-up already diagnosed once. sigma=6 roughly doubles positive
-     area and is still plenty precise for a 10px success threshold.
-  2. Coordinate loss weight raised from 0.1 to 1.0 (with warmup helper
-     `coord_loss_weight_schedule`, exposed for train_corners.py to use).
-     0.1 basically told the network "heatmap MSE is what matters" -- but MSE
-     is satisfied by *any* low-amplitude blur, not by getting the peak in
-     the right place. Coordinate L1 is literally the metric you're scored
-     on, so it needs to dominate the loss, not be a 10% afterthought.
-  3. Dropout2d added at the bottleneck and in the two deepest Up-blocks'
-     input, matching the "Dropout at the bottleneck" pattern you already use
-     in model_enhance.py -- consistent with Section 6's instructions and
-     with how CornerRegressor now does it too.
-  4. soft_argmax is now the metric function used everywhere (training,
-     eval) instead of hard_argmax, since hard_argmax is a single winner-take-
-     all pixel and has no sub-pixel precision -- it can't beat 1px/(H-1)
-     quantization noise and is far more sensitive to a noisy secondary peak.
-"""
 import torch
 import torch.nn as nn
 
@@ -76,10 +48,6 @@ class CornerHeatmapUNet(nn.Module):
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
 
-# --------------------------------------------------------------------------
-# Heatmap target generation + coordinate extraction
-# --------------------------------------------------------------------------
-
 def make_gaussian_heatmaps(corners_norm: torch.Tensor, out_size: tuple[int, int],
                             sigma: float = 6.0) -> torch.Tensor:
     """Build (B, 4, H, W) target Gaussian heatmaps from (B, 8) normalized corners."""
@@ -99,8 +67,6 @@ def make_gaussian_heatmaps(corners_norm: torch.Tensor, out_size: tuple[int, int]
 
 
 def hard_argmax_corners(heatmaps: torch.Tensor) -> torch.Tensor:
-    """Single max-intensity pixel per channel. Kept for debugging/comparison only --
-    use soft_argmax_corners as the real metric/inference function."""
     B, K, H, W = heatmaps.shape
     flat = heatmaps.view(B, K, -1)
     idx = flat.argmax(dim=-1)
@@ -110,9 +76,6 @@ def hard_argmax_corners(heatmaps: torch.Tensor) -> torch.Tensor:
 
 
 def soft_argmax_corners(heatmaps: torch.Tensor, temperature: float = 10.0) -> torch.Tensor:
-    """Sub-pixel corner extraction via intensity-weighted average coordinates.
-    This is the metric/inference function to use everywhere -- training,
-    validation, test, and real-photo inference -- so numbers are comparable."""
     B, K, H, W = heatmaps.shape
     device = heatmaps.device
     flat = heatmaps.view(B, K, -1)
@@ -128,13 +91,7 @@ def soft_argmax_corners(heatmaps: torch.Tensor, temperature: float = 10.0) -> to
 
 def coord_loss_weight_schedule(epoch: int, warmup_epochs: int = 3,
                                 start_weight: float = 0.3, end_weight: float = 1.0) -> float:
-    """
-    Ramp the coordinate-loss weight up over the first few epochs instead of
-    slamming it to 1.0 immediately. Early on, heatmap MSE alone gets the
-    network into a "roughly plausible blob near the corner" state faster and
-    more stably; once that's in place, coordinate L1 (weighted up to 1.0)
-    takes over as the dominant signal to sharpen sub-pixel accuracy.
-    """
+
     if epoch >= warmup_epochs:
         return end_weight
     frac = epoch / max(warmup_epochs, 1)

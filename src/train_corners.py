@@ -1,36 +1,3 @@
-"""
-train_corners.py
-------------------
-Section 5 & 6 training loop for BOTH corner-detection approaches.
-MERGED FILE (replaces train_corners.py + train_corners_dropout.py).
-
-Changes vs. your previous version:
-  1. --use-dropout works for BOTH approaches now (previously only Approach A
-     had a dropout switch; Approach B's dropout was never actually wired up).
-  2. AdamW, with weight_decay ONLY applied when --use-dropout is set (see
-     compliance note in main() below) -- your baseline runs (no --use-dropout)
-     use weight_decay=0, which makes AdamW mathematically identical to plain
-     Adam, satisfying "baseline must contain neither dropout nor weight
-     decay." Weight decay only turns on together with dropout, as the
-     Section 6 regularized pass.
-  3. ReduceLROnPlateau scheduler on val_loss, so training doesn't stall at a
-     fixed LR once it plateaus -- cheap accuracy win, no architecture change.
-  4. Every epoch also evaluates a small FROZEN TRAIN subset (same mechanism
-     `dataset.py` already gives you for the enhancement task via
-     build_frozen_eval_dataset) alongside val. This is what actually tells
-     you overfitting vs. underfitting instead of guessing:
-       - train_px << val_px  -> overfitting -> increase dropout/weight_decay,
-         or the model has more capacity than your ~40 scans support.
-       - train_px ~= val_px, both high -> underfitting -> the model isn't
-         powerful enough / hasn't converged / needs more epochs or capacity.
-     This gap is logged every epoch, saved in the history json, and printed
-     as a verdict at the end of training.
-  5. Approach B now uses soft_argmax for the reported pixel-error metric
-     (previously hard_argmax, which has no sub-pixel precision and is more
-     sensitive to secondary peaks) and a coordinate-loss weight schedule
-     (see model_corners_heatmap.coord_loss_weight_schedule) instead of a
-     flat 0.1 multiplier that let heatmap MSE dominate.
-"""
 import argparse, os, time, json, shutil
 import torch
 import torch.nn as nn
@@ -188,13 +155,6 @@ def main():
         model = CornerHeatmapUNet(base_channels=args.heatmap_base_channels,
                                    use_dropout=args.use_dropout).to(device)
 
-    # COMPLIANCE FIX: your course document requires baseline (Section 3.1/5)
-    # models to contain NEITHER dropout NOR weight decay -- regularization
-    # is only supposed to appear in the Section 6 pass. Weight decay is now
-    # tied to --use-dropout: 0.0 for baseline runs (plain Adam, matching a
-    # from-scratch, unregularized baseline), args.weight_decay only when
-    # --use-dropout is passed (the Section 6 regularized pass, where
-    # dropout AND weight decay are introduced together).
     effective_weight_decay = args.weight_decay if args.use_dropout else 0.0
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=effective_weight_decay)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -229,7 +189,6 @@ def main():
                                           True, epoch, f"Epoch {epoch} [train]")
         val_loss, val_px = run_epoch(model, val_loader, optimizer, device, args,
                                       False, epoch, f"Epoch {epoch} [val]")
-        # Frozen-train-subset eval (no grad, eval mode) -- the actual overfitting signal.
         _, train_subset_px = eval_only(model, train_eval_loader, device, args)
         gap = val_px - train_subset_px
 
@@ -266,15 +225,9 @@ def main():
                 "train_subset_px_err": train_subset_px,
             }, ckpt_path)
 
-            # Write history to disk every improvement too (cheap, and means
-            # a crash right after this point still leaves a resumable state).
             with open(history_path, "w") as f:
                 json.dump(history, f, indent=2)
 
-            # Crash-safety: copy straight to Drive NOW, not after the whole
-            # training run finishes. A hard Colab crash (not a clean
-            # interrupt) skips any "copy at the end" logic entirely -- this
-            # is the only way to guarantee Drive has the latest improvement.
             if args.drive_ckpt_dir:
                 os.makedirs(args.drive_ckpt_dir, exist_ok=True)
                 shutil.copy(ckpt_path, args.drive_ckpt_dir)
@@ -288,7 +241,6 @@ def main():
     with open(history_path, "w") as f:
         json.dump(history, f, indent=2)
 
-    # ---- End-of-training overfitting verdict ----
     final_gap = history["overfit_gap_px"][-1]
     final_train_px = history["train_subset_px_err"][-1]
     print("\n=== Overfitting check ===")

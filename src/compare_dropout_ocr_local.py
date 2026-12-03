@@ -1,14 +1,4 @@
-"""
-compare_dropout_ocr_local.py
-------------------------------
-Section 3.3 & Section 6: OCR Readability & Regularization Evaluation (Local Version)
 
-Compares 4 document states using Tesseract OCR:
-  1. Raw Rectified Photo
-  2. Baseline Model Output (No Dropout)
-  3. Regularized Model Output (With Dropout)
-  4. Commercial App Reference Scan (CamScanner)
-"""
 
 from __future__ import annotations
 import os
@@ -221,9 +211,6 @@ def main():
         print("\n❌ No images were successfully processed.")
         return
 
-    # =========================================================================
-    # 📊 PRINT SECTION 3.3 & 6 SIDE-BY-SIDE OCR EVALUATION TABLE
-    # =========================================================================
     print("\n" + "=" * 115)
     print("                         TASK 1 REGULARIZATION EFFECT: SIDE-BY-SIDE OCR EVALUATION")
     print("=" * 115)
@@ -248,7 +235,7 @@ def main():
         writer.writeheader()
         writer.writerows(results)
 
-    print(f"\n✅ Comparison CSV report successfully saved to:\n   {os.path.abspath(out_csv)}")
+    print(f"\n Comparison CSV report successfully saved to:\n   {os.path.abspath(out_csv)}")
 
 
 if __name__ == "__main__":

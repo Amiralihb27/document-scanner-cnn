@@ -201,7 +201,7 @@ def main():
         count += 1
 
     print(f"\n========================================================")
-    print(f"🎉 Successfully generated {count} comparison triplets.")
+    print(f"Successfully generated {count} comparison triplets.")
     print(f"Saved to: {os.path.abspath(args.out_dir)}")
     print(f"========================================================")
 

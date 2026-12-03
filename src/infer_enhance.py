@@ -1,13 +1,3 @@
-"""
-infer_enhance.py
------------------
-Takes your real smartphone photos, flattens (rectifies) them using your
-Roboflow annotated corners, runs them through your trained `enhance_best.pt`
-checkpoint, and saves a side-by-side comparison.
-
-Supports resolution-independent inference (--infer-size) so high-resolution
-phone photos retain crisp, readable text after model processing.
-"""
 import os
 import argparse
 import cv2
@@ -75,11 +65,9 @@ def main():
     model.load_state_dict(state)
     model.eval()
 
-    # 2. Load real photo annotations
     records = load_roboflow_coco(args.annotations_json)
     print(f"Loaded {len(records)} real photo annotations for testing.")
 
-    # 3. Process each real photo
     for rec in records:
         img_path = find_image_path(args.images_dir, rec)
         if img_path is None:
@@ -94,24 +82,20 @@ def main():
         h, w = raw_img.shape[:2]
         corners_px_actual = rec.corners_norm * np.array([w, h], dtype=np.float32)
 
-        # A. Warp image into flat square at high inference resolution
         rectified_bgr = rectify_image(raw_img, corners_px_actual, args.infer_size)
 
-        # B. Convert to PyTorch format [RGB, normalized [0,1], Shape: (1, 3, H, W)]
         rect_rgb = cv2.cvtColor(rectified_bgr, cv2.COLOR_BGR2RGB)
         tensor_in = np.transpose(rect_rgb.astype(np.float32) / 255.0, (2, 0, 1))
         tensor_in = torch.from_numpy(tensor_in).unsqueeze(0).to(device)
 
-        # C. Run AI inference
+        # Run AI inference
         with torch.no_grad():
             tensor_out = model(tensor_in)
 
-        # D. Convert output tensor back to OpenCV BGR image
         pred_rgb = tensor_out.squeeze(0).cpu().numpy()
-        pred_rgb = np.transpose(pred_rgb, (1, 2, 0))  # CHW -> HWC
+        pred_rgb = np.transpose(pred_rgb, (1, 2, 0))  
         pred_bgr = cv2.cvtColor(np.clip(pred_rgb * 255.0, 0, 255).astype(np.uint8), cv2.COLOR_RGB2BGR)
 
-        # E. Stitch input and output side-by-side for comparison
         comparison = np.hstack([rectified_bgr, pred_bgr])
 
         out_path = os.path.join(args.out_dir, f"clean_{rec.original_name}")

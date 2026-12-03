@@ -1,19 +1,3 @@
-"""
-degrade.py
-----------
-Implements Section 4 ("Enhance the Dataset with Realistic Degradations") of the
-assignment. Every function here is pure OpenCV / NumPy -- no third-party
-augmentation libraries, as required by the assignment's implementation note.
-
-Each degradation is a standalone, randomized function so you can:
-  - call them individually while debugging,
-  - chain them in `degrade_pipeline()` for training,
-  - and easily add a new degradation later (submission criteria explicitly
-    asks you to be ready to do this).
-
-All functions operate on uint8 BGR images (OpenCV convention) unless noted.
-"""
-
 from __future__ import annotations
 import cv2
 import numpy as np
@@ -28,15 +12,7 @@ def random_perspective_corners(bg_w: int, bg_h: int, doc_w: int, doc_h: int,
                                 min_scale: float = 0.5, max_scale: float = 0.95,
                                 max_rotation_deg: float = 20.0,
                                 max_shear: float = 0.08) -> np.ndarray:
-    """
-    Produce four random target points (TL, TR, BR, BL order) inside a
-    background of size (bg_w, bg_h), representing where the document's
-    corners will land after warping. This directly gives you the corner
-    labels for free (Section 1.3 / 4.1).
-
-    Returns an array of shape (4, 2), dtype float32, order:
-        [top-left, top-right, bottom-right, bottom-left]
-    """
+   
     scale = rng.uniform(min_scale, max_scale)
     w = doc_w * scale
     h = doc_h * scale
@@ -85,15 +61,7 @@ def random_perspective_corners(bg_w: int, bg_h: int, doc_w: int, doc_h: int,
 
 def warp_onto_background(scan: np.ndarray, background: np.ndarray,
                           dst_corners: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Warp `scan` (the clean document image) onto `background` using the
-    homography that sends the scan's own four corners to `dst_corners`.
-
-    Returns:
-        composited: the background with the warped scan pasted onto it (uint8)
-        H: the 3x3 homography (scan -> background) used, so it can be inverted
-           later to recover a pixel-perfect (degraded input, clean target) pair.
-    """
+ 
     h, w = scan.shape[:2]
     src_corners = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]],
                             dtype=np.float32)
@@ -110,10 +78,7 @@ def warp_onto_background(scan: np.ndarray, background: np.ndarray,
     return composited, H
 
 
-# --------------------------------------------------------------------------
 # 2. Scaling / resolution loss
-# --------------------------------------------------------------------------
-
 def degrade_resolution(img: np.ndarray, rng: np.random.Generator,
                         min_factor: float = 2.0, max_factor: float = 4.0) -> np.ndarray:
     """Downscale then upscale back, simulating distance / sensor resolution loss."""
@@ -125,10 +90,7 @@ def degrade_resolution(img: np.ndarray, rng: np.random.Generator,
     return back
 
 
-# --------------------------------------------------------------------------
 # 3. Brightness, contrast, color cast
-# --------------------------------------------------------------------------
-
 def degrade_color(img: np.ndarray, rng: np.random.Generator,
                    brightness_range=(-40, 40), contrast_range=(0.7, 1.3),
                    cast_range=(0.9, 1.1)) -> np.ndarray:
@@ -148,18 +110,13 @@ def degrade_color(img: np.ndarray, rng: np.random.Generator,
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
-# --------------------------------------------------------------------------
 # 4. Illumination gradients and shadows
-# --------------------------------------------------------------------------
-
 def _smooth_random_field(h: int, w: int, rng: np.random.Generator,
                           low_res: int = 8, blur_frac: float = 0.3,
                           max_kernel: int = 151) -> np.ndarray:
     """Generate a smooth random scalar field in [0, 1] of size (h, w)."""
     small = rng.uniform(0, 1, size=(low_res, low_res)).astype(np.float32)
     field = cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC)
-    # Cap kernel size: the field is already low-frequency (upsampled from a
-    # tiny low_res grid), so a huge kernel adds cost without adding realism.
     k = min(max(3, int(blur_frac * min(h, w)) | 1), max_kernel)
     field = cv2.GaussianBlur(field, (k, k), 0)
     field -= field.min()
@@ -209,10 +166,8 @@ def degrade_illumination(img: np.ndarray, rng: np.random.Generator,
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
-# --------------------------------------------------------------------------
-# 5. Blur and noise
-# --------------------------------------------------------------------------
 
+# 5. Blur and noise
 def degrade_blur_noise(img: np.ndarray, rng: np.random.Generator,
                         blur_kernel_range=(1, 5), noise_std_range=(2, 10),
                         motion_blur_prob: float = 0.3) -> np.ndarray:
@@ -238,10 +193,7 @@ def degrade_blur_noise(img: np.ndarray, rng: np.random.Generator,
     return out
 
 
-# --------------------------------------------------------------------------
 # 6. JPEG compression
-# --------------------------------------------------------------------------
-
 def degrade_jpeg(img: np.ndarray, rng: np.random.Generator,
                   quality_range=(30, 80)) -> np.ndarray:
     """Re-encode at a random JPEG quality and decode back."""
@@ -251,12 +203,6 @@ def degrade_jpeg(img: np.ndarray, rng: np.random.Generator,
         return img
     return cv2.imdecode(enc, cv2.IMREAD_COLOR)
 
-
-# --------------------------------------------------------------------------
-# Full photometric pipeline (steps 2-6 of Section 4.3; step 1 -- the warp --
-# is handled separately in synth_dataset.py because it needs to touch the
-# clean target's alignment bookkeeping too)
-# --------------------------------------------------------------------------
 
 def photometric_degradation_pipeline(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """

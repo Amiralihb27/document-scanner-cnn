@@ -1,15 +1,3 @@
-"""
-losses.py
----------
-Implements the loss discussion in Section 3.2: plain MSE blurs text, so we
-combine L1 (pixel accuracy) + SSIM (structural/perceptual similarity) +
-a gradient loss (L1 between Sobel edge maps, since "text legibility lives
-in the edges").
-
-Everything here is implemented from scratch with torch conv2d -- no
-pretrained perceptual-loss networks, consistent with the "no pretrained
-weights" rule that governs the rest of the project.
-"""
 import torch
 import torch.nn as nn
 import torch.nn.functional as F

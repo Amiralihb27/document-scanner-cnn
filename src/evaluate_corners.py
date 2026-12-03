@@ -1,19 +1,4 @@
 """
-evaluate_corners.py
---------------------
-One script that:
-  1. Loads a checkpoint (Approach A w/ or w/o dropout, Approach B) saved by
-     the updated train_corners.py.
-  2. Reports mean/median px error + success rate (<=10px worst-corner) on
-     frozen TRAIN subset, VAL, and TEST -- so you get the overfitting signal
-     (train vs val gap) in the same table as your normal metrics.
-  3. Runs inference on your REAL annotated photos (via real_annotations.py --
-     adjust the import block below if your function names differ), draws the
-     predicted vs ground-truth corner overlay, and saves PNGs.
-  4. Writes everything to --out-dir, which you point at a Google-Drive-mounted
-     path so results persist across Colab sessions (see bottom of this file
-     for the one-line mount snippet).
-
 Usage (Colab):
     from google.colab import drive
     drive.mount('/content/drive')
@@ -191,11 +176,6 @@ def eval_real_photos(model, args, device, out_dir):
         if ann is not None and fname in ann:
             gt_norm = np.asarray(ann[fname]).reshape(4, 2)
             gt_px_full = gt_norm * np.array([w - 1, h - 1])
-            # Sort BOTH sets of corners the same way before diffing -- the
-            # model's TL/TR/BR/BL training order and the Roboflow polygon's
-            # winding order aren't guaranteed to start at the same corner,
-            # so an index-for-index diff without this can silently compare
-            # e.g. predicted-TL against ground-truth-BR.
             pred_sorted = sort_corners_clockwise(pred_px_full.astype(np.float32))
             gt_sorted = sort_corners_clockwise(gt_px_full.astype(np.float32))
             diff = pred_sorted - gt_sorted
